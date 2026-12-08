@@ -1,0 +1,101 @@
+name: CSA release
+
+# This fork never publishes to npm. A pull request into csa-1.31 is built,
+# tested and compared with the published 1.31.0. A push to csa-1.31 (a merged
+# pull request) also attaches the packed tarball to a GitHub Release named
+# v1.31.0-<CSA_RELEASE>. Released files never change: to ship again, raise
+# CSA_RELEASE in the same pull request as the code change.
+
+on:
+  pull_request:
+    branches: [csa-1.31]
+  push:
+    branches: [csa-1.31]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csa-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # the release step, on push only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 9
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # tests/ only: upstream's dev/ specs need a running Payload app and
+      # Playwright (dev/int.spec.ts also imports a file upstream removed), and
+      # fail on the unmodified 1.31.0 code too.
+      - name: Unit tests
+        run: pnpm exec vitest run tests
+
+      - name: Build
+        run: |
+          pnpm build
+          node scripts/prepare-package.mjs
+
+      - name: Pack
+        id: pack
+        run: |
+          set -euo pipefail
+          SUFFIX="$(tr -d '[:space:]' < CSA_RELEASE)"
+          [[ "$SUFFIX" =~ ^csa\.[0-9]+$ ]] || { echo "CSA_RELEASE must look like csa.1, got '$SUFFIX'"; exit 1; }
+          VERSION="$(node -p "require('./dist/package.json').version")"
+          [ "$VERSION" = "1.31.0" ] || { echo "version must stay 1.31.0, got $VERSION"; exit 1; }
+          npm pack ./dist --pack-destination .
+          FILE="payload-sync-ai-translations-${VERSION}-${SUFFIX}.tgz"
+          mv "payload-sync-ai-translations-${VERSION}.tgz" "$FILE"
+          INTEGRITY="sha512-$(openssl dgst -sha512 -binary "$FILE" | base64 -w0)"
+          {
+            echo "file=$FILE"
+            echo "tag=v${VERSION}-${SUFFIX}"
+            echo "integrity=$INTEGRITY"
+          } >> "$GITHUB_OUTPUT"
+          echo "$FILE  $INTEGRITY" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare with npm 1.31.0
+        run: >
+          node scripts/csa-compare-with-npm.mjs "${{ steps.pack.outputs.file }}"
+          --allow utils/localizedFields.js
+          --allow utils/localizedFields.js.map
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarball
+          path: ${{ steps.pack.outputs.file }}
+          if-no-files-found: error
+
+      - name: Attach to a GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pack.outputs.tag }}
+          FILE: ${{ steps.pack.outputs.file }}
+          INTEGRITY: ${{ steps.pack.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::warning::Release $TAG already exists and was left untouched. Raise CSA_RELEASE to publish this build."
+            exit 0
+          fi
+          gh release create "$TAG" "$FILE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes "CSA build of payload-sync-ai-translations 1.31.0 (see CSA-FORK.md). Integrity: $INTEGRITY"
