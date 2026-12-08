@@ -110,7 +110,9 @@ export function collectLocalizedFieldPatterns(
         }
         break
       }
-      case 'collapsible': {
+      // A row, like a collapsible, is layout only: no name, no path segment.
+      case 'collapsible':
+      case 'row': {
         patterns.push(
           ...collectLocalizedFieldPatterns(field.fields, currentPath, isLocalized, availableBlocks),
         )
@@ -191,7 +193,9 @@ export function collectLocalizedContainerPatterns(
         }
         break
       }
-      case 'collapsible': {
+      // A row, like a collapsible, is layout only: no name, no path segment.
+      case 'collapsible':
+      case 'row': {
         patterns.push(
           ...collectLocalizedContainerPatterns(
             field.fields,
