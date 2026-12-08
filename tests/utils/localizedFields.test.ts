@@ -299,3 +299,73 @@ describe('collectLocalizedContainerPatterns', () => {
     expect(patterns).not.toContain('components.TextBlocks.content.flexibleContent')
   })
 })
+
+describe('row fields (CSA fork)', () => {
+  const plain: AnyField[] = [
+    { name: 'heading', type: 'text', localized: true },
+    { name: 'sub', type: 'text', localized: true },
+    {
+      name: 'items',
+      type: 'array',
+      fields: [
+        { name: 'label', type: 'text', localized: true },
+        { name: 'n', type: 'number' },
+      ],
+    },
+  ]
+
+  const rowed: AnyField[] = [
+    { type: 'row', fields: [plain[0], plain[1]] },
+    { name: 'items', type: 'array', fields: [{ type: 'row', fields: plain[2].fields }] },
+  ]
+
+  it('traverses row fields without adding a path segment', () => {
+    expect(collectLocalizedFieldPatterns(rowed)).toEqual(['heading', 'sub', 'items[].label'])
+    expect(collectLocalizedFieldPatterns(rowed)).toEqual(collectLocalizedFieldPatterns(plain))
+  })
+
+  it('passes inherited localization through a row', () => {
+    const fields: AnyField[] = [
+      {
+        name: 'breadcrumbs',
+        type: 'array',
+        fields: [
+          { name: 'doc', type: 'relationship' },
+          {
+            type: 'row',
+            fields: [
+              { name: 'url', type: 'text' },
+              { name: 'label', type: 'text' },
+            ],
+          },
+        ],
+        localized: true,
+      },
+    ]
+
+    expect(collectLocalizedFieldPatterns(fields)).toEqual([
+      'breadcrumbs',
+      'breadcrumbs[].url',
+      'breadcrumbs[].label',
+    ])
+  })
+
+  it('finds a localized container inside a row', () => {
+    const fields: AnyField[] = [
+      {
+        type: 'row',
+        fields: [
+          {
+            name: 'gallery',
+            type: 'array',
+            fields: [{ name: 'caption', type: 'text' }],
+            localized: true,
+          },
+        ],
+      },
+    ]
+
+    expect(collectLocalizedContainerPatterns(fields)).toEqual(['gallery'])
+    expect(collectLocalizedFieldPatterns(fields)).toEqual(['gallery', 'gallery[].caption'])
+  })
+})
