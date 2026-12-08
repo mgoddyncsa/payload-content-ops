@@ -1,6 +1,6 @@
 {
   "name": "payload-sync-ai-translations",
-  "version": "1.0.0",
+  "version": "1.31.0",
   "description": "AI-powered translation sync, grammar checks, SEO auditing, link syncing and bulk find & replace for Payload CMS.",
   "repository": {
     "type": "git",
