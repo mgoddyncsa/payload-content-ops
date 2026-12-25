@@ -5,6 +5,9 @@
 //   node scripts/csa-compare-with-npm.mjs <our.tgz>
 //   node scripts/csa-compare-with-npm.mjs <our.tgz> --allow utils/localizedFields.js --allow utils/localizedFields.js.map
 //
+// --allow-dependency <name>=<version>: package.json may differ from npm's in
+// exactly this one dependency, and must hold exactly this version.
+//
 // Exit 0: every file matches except exactly the allowed ones (each allowed
 // file MUST differ, so a stale allow-list fails too). Exit 1 otherwise.
 import { execFileSync } from 'node:child_process'
@@ -25,9 +28,14 @@ if (!ours || ours.startsWith('--')) {
   process.exit(1)
 }
 const allowed = new Set()
+const allowedDependencies = new Map()
 for (let i = 1; i < args.length; i += 1) {
   if (args[i] === '--allow' && args[i + 1]) {
     allowed.add(args[i + 1])
+    i += 1
+  } else if (args[i] === '--allow-dependency' && /^.+=.+$/.test(args[i + 1] ?? '')) {
+    const split = args[i + 1].lastIndexOf('=')
+    allowedDependencies.set(args[i + 1].slice(0, split), args[i + 1].slice(split + 1))
     i += 1
   } else {
     console.error(`unknown argument: ${args[i]}`)
@@ -83,8 +91,14 @@ const sortKeys = (value) =>
 const same = (rel, a, b) => {
   if (rel === 'package.json') {
     // Field-for-field equality; key order and whitespace do not matter.
-    const parse = (file) => JSON.stringify(sortKeys(JSON.parse(readFileSync(file, 'utf8'))))
-    return parse(a) === parse(b)
+    const upstream = JSON.parse(readFileSync(a, 'utf8'))
+    const ours = JSON.parse(readFileSync(b, 'utf8'))
+    for (const [name, version] of allowedDependencies) {
+      // A stale allowance fails, like a stale --allow.
+      if (!upstream.dependencies?.[name] || upstream.dependencies[name] === version) return false
+      upstream.dependencies[name] = version
+    }
+    return JSON.stringify(sortKeys(upstream)) === JSON.stringify(sortKeys(ours))
   }
   return readFileSync(a).equals(readFileSync(b))
 }

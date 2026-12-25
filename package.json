@@ -51,7 +51,7 @@
     "test:int": "vitest"
   },
   "dependencies": {
-    "node-html-parser": "^7.0.0"
+    "node-html-parser": "9.0.22"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
